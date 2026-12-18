@@ -38,7 +38,7 @@ porting hints at construction — there is deliberately no silent slow path.
 ## Sampling
 
 ```python
-sampler = anvil.EnsembleSampler(2048, 3, log_prob)   # stretch move
+sampler = anvil.EnsembleSampler(2048, 3, log_prob)   # stretch + DE moves
 p0 = np.random.default_rng(0).normal(size=(2048, 3))
 sampler.run_mcmc(p0, 500, warmup=500)
 chain = sampler.get_chain()                          # (500, 2048, 3)

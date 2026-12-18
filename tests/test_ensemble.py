@@ -141,3 +141,42 @@ def test_facade_uses_stretch_and_accepts_moves():
     sampler.run_mcmc(p0, 50, warmup=100)
     assert sampler.get_chain().shape == (50, 64, 3)
     assert 0.05 < float(sampler.acceptance_fraction.mean()) < 0.9
+
+
+def test_default_moves_are_stretch_and_de_half_each():
+    """0.15.0: the default is stretch and DE, half each, in both front
+    doors (emcee's default, and anvil's before, was the stretch move alone)."""
+    target, _, _ = correlated_gaussian(3, seed=19)
+    for k in (EnsembleKernel(target), EnsembleSampler(64, 3, target.log_prob)._make_kernel()):
+        assert [(type(m), w) for m, w in k.moves] == [(StretchMove, 0.5), (DEMove, 0.5)]
+    assert [type(m) for m, _ in EnsembleKernel(target, moves=[(StretchMove(), 1.0)]).moves] \
+        == [StretchMove]
+
+
+def _two_modes(sep=10.0, d=2, w_pos=0.7):
+    from anvil.logdensity import FunctionLogDensity
+    lw = (float(np.log(1 - w_pos)), float(np.log(w_pos)))
+
+    def lp(u):
+        a = -0.5 * (mx.sum(u[:, 1:] ** 2, axis=1) + (u[:, 0] + 0.5 * sep) ** 2)
+        b = -0.5 * (mx.sum(u[:, 1:] ** 2, axis=1) + (u[:, 0] - 0.5 * sep) ** 2)
+        return mx.logaddexp(a + lw[0], b + lw[1])
+    return FunctionLogDensity(lp, d)
+
+
+def test_default_moves_hop_between_modes_the_stretch_move_alone_cannot():
+    """Why the default changed: every walker starts in the minority mode of
+    two unit Gaussians 10 sd apart (weights 0.3 / 0.7). The default mix
+    recovers the weights (0.698-0.704 over 4 seeds); the stretch move alone
+    barely leaves (0.12-0.17 here; on a 6-D version, 0.22-0.26)."""
+    target = _two_modes()
+    rng = np.random.default_rng(20)
+    u0 = rng.standard_normal((256, 2))
+    u0[:, 0] -= 5.0
+    u0 = mx.array(u0.astype(np.float32))
+    kw = dict(n_warmup=500, n_samples=1000, thin=2, seed=21)
+    mixed = run(EnsembleKernel(target, seed=3), target, u0, **kw).get_chain()
+    stretch = run(EnsembleKernel(target, moves=[(StretchMove(), 1.0)], seed=3),
+                  target, u0, **kw).get_chain()
+    assert abs(float((mixed[..., 0] > 0).mean()) - 0.7) < 0.05
+    assert float((stretch[..., 0] > 0).mean()) < 0.4

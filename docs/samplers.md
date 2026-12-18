@@ -123,9 +123,29 @@ raising.
 differential-evolution moves, vectorized with the red-black scheme: half
 the ensemble updates simultaneously against the frozen other half, then
 vice versa — two batched likelihood calls per iteration, detailed balance
-intact. The stretch move is affine-invariant (identical behavior under
-any linear reparameterization) and needs no tuning; DE adds occasional
-mode-hopping proposals.
+intact. Both moves are affine-invariant (identical behavior under any
+linear reparameterization) and need no tuning; DE also proposes
+occasional full jumps between modes.
+
+**The default is half each.** Until 0.15.0 it was the stretch move alone,
+emcee's default. Measured with 512 walkers, 2 seeds per row, effective
+samples per second (worst parameter):
+
+| posterior | stretch only | stretch 0.8 / DE 0.2 | half each | DE only |
+|---|---|---|---|---|
+| two modes (6-D Gaussians, 10 sd apart), all walkers started in the minority mode | stuck: mode fraction 0.44–0.48 wrong | 9,500–9,700 | 19,200 | 22,000–22,900 |
+| curved two-mode banana, same start | stuck: 0.54–0.56 wrong | 1,800–2,300 | 2,700–3,700 | 6,100–7,100 |
+| spherical transit, flow coordinates | 3,400–3,500 | 5,200–5,300 | 7,700–7,800 | 11,100 |
+| grazing transit, flow coordinates | 2,200–2,500 | 4,200–4,300 | 5,600–6,200 | 7,800 and 2,100 |
+| oblate transit, flow coordinates | 116–121 (R-hat 1.03) | 161–255 | 183–602 | 172–312 |
+
+The stretch move alone cannot jump between separated modes, and was the
+slowest mixture everywhere. DE alone was fastest on smooth posteriors but
+erratic on the grazing transit, with more walkers stranded in the tails,
+so the default keeps half of each. Without a flow, on the curved transit
+posteriors, no mixture converged in 40,000 iterations, though R-hat
+improved with more DE. For emcee's behaviour pass
+`moves=[(anvil.StretchMove(), 1.0)]`.
 
 Use it when: gradients are unavailable, the model has kinks or plateaus,
 or you want a robust first look from a wide initialization. Constraints:
@@ -139,7 +159,7 @@ kernel = anvil.EnsembleKernel(
 )
 ```
 
-A sensible expensive-posterior workflow: burn in with the stretch move
+A sensible expensive-posterior workflow: burn in with the ensemble
 from a wide initialization, then hand the tightened ensemble to ChEES-HMC
 for production draws — both kernels share the same state layout.
 

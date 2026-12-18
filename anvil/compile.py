@@ -139,3 +139,9 @@ class CompiledOrEager:
             return self._eager(*args, **kwargs)
         self._verified = True
         return out
+
+    def disable(self) -> None:
+        """Run uncompiled from now on: the owner saw another of its graphs
+        refused, and the same target would be refused here too."""
+        self.compiled = False
+        self._compiled_fn = None

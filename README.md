@@ -49,7 +49,7 @@ def log_prob(theta):
     d = theta - mu
     return -0.5 * mx.sum(d * d, axis=-1)
 
-sampler = anvil.EnsembleSampler(2048, 3, log_prob)   # stretch move
+sampler = anvil.EnsembleSampler(2048, 3, log_prob)   # stretch + DE moves
 # sampler = anvil.HMCSampler(2048, 3, log_prob)      # ChEES-HMC
 p0 = np.random.default_rng(0).normal(size=(2048, 3))
 sampler.run_mcmc(p0, 500, warmup=500)
@@ -251,7 +251,7 @@ cheap checks. See the evidence guide for the measurements.
 flow = anvil.flow.train(target)                # SMC from the prior, refinement, a frozen flow
 print(flow.report)                             # warns when the flow gains little
 ft = flow.wrap(target)
-moves = [(anvil.StretchMove(), 0.5), (anvil.DEMove(), 0.5)]   # the mix measured
+moves = [(anvil.StretchMove(), 0.5), (anvil.DEMove(), 0.5)]   # the default mix, written out
 res = anvil.run(anvil.EnsembleKernel(ft, moves=moves), ft, flow.start(512), n_warmup=500, n_samples=2000)
 res.get_chain()                                # in the target's own coordinates
 # or: anvil.EnsembleSampler(512, ndim, target=target, flow=True)

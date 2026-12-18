@@ -22,7 +22,7 @@ import numpy as np
 from . import engine
 from .kernels.base import Kernel
 from .kernels.chees import ChEESHMC
-from .kernels.ensemble import DEMove, EnsembleKernel, StretchMove
+from .kernels.ensemble import EnsembleKernel
 from .logdensity import FunctionLogDensity, LogDensity, validate_batched_signature
 
 
@@ -30,7 +30,9 @@ class EnsembleSampler:
     """emcee-style front door to the ensemble kernel: ``nwalkers`` walkers
     in ``ndim`` dimensions, ``log_prob_fn`` a batched MLX function
     ``(nwalkers, ndim) -> (nwalkers,)`` (checked at construction).
-    ``moves``: a list of ``(move, weight)``, default the stretch move alone;
+    ``moves``: a list of ``(move, weight)``, default the stretch and
+    differential-evolution moves, half each (emcee's default, and anvil's
+    until 0.15.0, is the stretch move alone: ``moves=[(StretchMove(), 1.0)]``);
     ``kernel`` replaces the ensemble kernel outright. ``run_mcmc`` returns
     a :class:`~anvil.Results`; ``get_chain``, ``get_log_prob`` and
     ``acceptance_fraction`` read it as emcee's do. Stretch and DE moves have
@@ -47,9 +49,8 @@ class EnsembleSampler:
     minutes to an hour on an expensive likelihood -- which needs ``target=`` a
     :class:`~anvil.TransformedLogDensity` with proper priors; the trained
     flow is kept as the ``flow`` attribute, its report printed, and later runs reuse
-    it. ``flow=`` a trained :class:`~anvil.flow.Flow` uses that one. The
-    default moves become stretch and differential evolution, half each
-    (the mix measured), and ``initial_state`` may be None to start from
+    it. ``flow=`` a trained :class:`~anvil.flow.Flow` uses that one.
+    ``initial_state`` may be None to start from
     the flow's training draws (saved with the flow by ``Flow.save``; a
     flow without them -- ``save(pool=False)``, a file from before 0.14.0,
     or one refitted with ``Flow.fit`` -- starts from its own distribution,
@@ -132,9 +133,7 @@ class EnsembleSampler:
         if self._kernel is not None:
             return self._kernel
         target = self.target if target is None else target
-        default = ([(StretchMove(), 0.5), (DEMove(), 0.5)] if self.flow is not None
-                   else [(StretchMove(), 1.0)])
-        return EnsembleKernel(target, moves=self._moves or default, seed=self.seed)
+        return EnsembleKernel(target, moves=self._moves, seed=self.seed)
 
     def run_mcmc(
         self,

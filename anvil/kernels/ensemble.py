@@ -12,7 +12,8 @@ Moves supplied: the Goodman-Weare stretch move (affine-invariant,
 self-tuning, requires the z^(d-1) Jacobian factor in the acceptance) and a
 differential-evolution move (mode-hopping friendly). Mixing is emcee-style:
 ``moves=[(StretchMove(), 0.8), (DEMove(), 0.2)]`` picks one move per
-iteration with those probabilities.
+iteration with those probabilities. The default is half each (see
+:class:`EnsembleKernel`).
 """
 
 from __future__ import annotations
@@ -98,6 +99,19 @@ class DEMove(EnsembleMove):
 class EnsembleKernel(Kernel):
     """Red-black ensemble sampler over a mixture of moves.
 
+    ``moves``: a list of ``(move, weight)``; the default is the stretch and
+    differential-evolution moves, half each. Until 0.15.0 it was the stretch
+    move alone, which is emcee's default. Measured (2 seeds each, 512
+    walkers), the stretch move alone was the slowest mixture everywhere:
+    on two-mode toys started with every walker in the minority mode it
+    never left it (mode fractions 0.44-0.56 wrong), where any mixture with
+    DE recovered the weights to within 0.01; on transit fits in flow
+    coordinates it gave 2-3x fewer effective samples per second than half
+    each, and the worst R-hat. DE alone was faster still on smooth
+    posteriors (1.4-1.5x) but erratic on a grazing transit (7,800 and
+    2,100 ESS/s on two seeds), so the default keeps half of each. Pass
+    ``moves=[(StretchMove(), 1.0)]`` for emcee's behaviour.
+
     Non-adaptive (the stretch move is affine-invariant and self-tuning).
     Handles its own compilation — one compiled step per move — because the
     per-iteration move choice is host-side control flow.
@@ -113,7 +127,7 @@ class EnsembleKernel(Kernel):
         seed: int = 0,
     ):
         self.target = target
-        self.moves = moves or [(StretchMove(), 1.0)]
+        self.moves = moves or [(StretchMove(), 0.5), (DEMove(), 0.5)]
         total = sum(w for _, w in self.moves)
         self._weights = [w / total for _, w in self.moves]
         self._seed = int(seed)
@@ -205,7 +219,13 @@ class EnsembleKernel(Kernel):
         enabled = self.compile_step and not self.compile_refused
 
         def refused():
+            # the target is what MLX refuses, so the other moves' steps
+            # would be refused too: run them all uncompiled from here, as a
+            # later run on this kernel would, rather than mix compiled and
+            # uncompiled steps (and warn once per move)
             self.compile_refused = True
+            for c in self._compiled:
+                c.disable()
 
         self._compiled = [
             CompiledOrEager(self._make_step(m),
