@@ -12,14 +12,28 @@ print(res)                         # anvil.smc: ln Z = ... (one population)
 lnB = anvil.smc(round_planet).log_z - anvil.smc(oblate_planet).log_z
 ```
 
-## Four tools
+## Four estimators and a check
 
 | call | what it does | cost | trust it when |
 |---|---|---|---|
 | {func}`~anvil.smc` | tempered sequential Monte Carlo from the prior | a fraction of a sampling run | it reports no stalled stages |
-| {func}`~anvil.bridge_evidence` | bridge sampling on posterior draws you already have | seconds | the posterior is close to unimodal, and the draws weight its modes correctly |
+| {func}`~anvil.bridge_evidence` | bridge sampling on posterior draws you already have, against a Student-t or a trained flow | seconds | the posterior is close to unimodal, and the draws weight its modes correctly |
 | {func}`~anvil.laplace_evidence` | Gaussian at the mode | an optimisation | as a floor only |
-| {func}`~anvil.flow_evidence` | importance sampling with a trained flow ({doc}`flow`) | seconds, once a flow exists | the flow was trained for this target (same model and data), and its importance efficiency is not tiny |
+| {func}`~anvil.flow_evidence` | importance sampling with a trained flow ({doc}`flow`) | seconds, once a flow exists | {func}`~anvil.check_flow_evidence` raises no flags |
+| {func}`~anvil.check_flow_evidence` | checks a flow's evidence against posterior draws, and says which value to quote | about {func}`~anvil.flow_evidence`'s, plus one evaluation per draw | always: this is the check |
+
+## Which to use
+
+- **You trained a flow and ran chains with it:**
+  {func}`~anvil.check_flow_evidence` on the flow and the chains. Quote
+  its `log_z +/- log_z_se`, and read its flags.
+- **You have a flow but no chains run after training:**
+  {func}`~anvil.flow_evidence`, and treat it as a provisional value. It
+  cannot see posterior mass the flow misses; the check can, with draws.
+- **No flow:** {func}`~anvil.smc`, and check that it reports no stalled
+  stages. {func}`~anvil.bridge_evidence` on chains you already have is a
+  quick cross-check on a near-Gaussian posterior.
+- {func}`~anvil.laplace_evidence` only as a floor.
 
 ### Tempered SMC
 
@@ -131,6 +145,120 @@ It is exact on near-Gaussian posteriors and takes seconds. Two limits:
   error bar.
 - **It warns when the Student-t proposal overlaps the posterior poorly.**
   On the oblate transit fit it did.
+
+`proposal=flow` bridges against a trained flow instead of a Student-t, in
+one fold over all the draws. On a curved posterior the flow overlaps the
+draws far better. Use draws the flow was not trained on, such as the
+chains of a run after training: a flow scores slightly high at the very
+points it was fitted to.
+
+### Checking a flow's evidence
+
+{func}`~anvil.flow_evidence` has one blind spot that matters. **Where the
+flow puts too little density, ln Z comes out low with an error bar that
+does not show it**, often at an importance efficiency that looks healthy.
+On a 15-parameter planet+moon fit, the flow put 1% of the evidence where
+the chains put 10-12%, and `flow_evidence` returned ln Z 0.26-0.40 nats
+below the bridge estimates, with an error bar of 0.10.
+
+{func}`~anvil.check_flow_evidence` takes the flow, the target and posterior
+draws (best: the chains of a run after training), and computes three
+estimates:
+
+- **forward**: importance sampling from the flow, as `flow_evidence`. Low
+  when the flow misses mass.
+- **reverse**: 1/Z from the draws, with the flow at temperature 0.8 as
+  the normalised reference (Gelfand and Dey's estimator, the "learned
+  harmonic mean"). High when the flow is too broad.
+- **bridge**: Meng and Wong's optimal bridge between the flow draws and
+  the draws. It uses both sides, so it is much less sensitive to a flow
+  that misses mass.
+
+It raises a flag, with the reason, for each of these:
+
+- forward importance efficiency below 0.01;
+- forward and bridge more than max(0.1, 3 bridge standard errors) apart,
+  or reverse and bridge more than max(0.15, 3);
+- the draws' largest split R-hat above 1.05, or SMC particles from a run
+  that stalled;
+- a region's share of the evidence by forward importance sampling
+  differing from its share of the draws: a scan of the lowest and highest
+  20% of every coordinate (5 sigma and 0.03 apart), and any regions you
+  name with `regions=`, a function of the model values returning a label
+  per row (4 sigma and 0.02).
+
+**What to quote.** `log_z` is the bridge estimate. With no flags, its
+error is the bridge's own. With flags, the error is the larger of that
+and the spread of the three estimates (largest minus smallest), an upper
+bound rather than a calibrated error bar, and the forward value should
+not be quoted. Unconverged draws are flagged, and so are chains too
+short, or too few, for R-hat to be computed.
+
+Reported but not flagged: the Pareto k of both the forward and the
+reverse weights, and how much thinner the flow is than the posterior at
+the draws (KL(p‖q), and the share of draws where the flow is 10x and 100x
+too thin). None of them told good flows from bad ones. On good flows the
+forward k reached 0.79 and the reverse k 0.99, against PSIS's usual
+limit of 0.7.
+
+**Measured.** Three targets with a
+closed-form ln Z: the 2-d banana, a 6-d banana (the banana times four
+correlated Gaussians), and a 4-d mixture of two Gaussians weighted
+0.7/0.3. Each was checked against 20,000 exact posterior draws
+independent of the training draws, except "good, chains". Five seeds per
+row. Flows were fitted to:
+
+- *good*: 40,000 exact draws;
+- *good, chains*: the same flow, checked against ensemble chains run in
+  its coordinates (256 walkers, 400 draws thinned 5);
+- *good, small*: 4,000 exact draws;
+- *missing*: the 40,000 draws without the top 20% of one coordinate;
+- *narrow*: the 40,000 draws shrunk 40% toward their mean.
+
+| flow | target | forward − truth | bridge − truth | forward efficiency | forward k | flagged |
+|---|---|---|---|---|---|---|
+| good | banana | ±0.000 | −0.0004 to +0.0004 | 0.98–0.99 | 0.11–0.52 | 0/5 |
+| good | 6-d banana | ±0.000 | −0.0003 to +0.0003 | 0.90–0.97 | 0.28–0.46 | 0/5 |
+| good | mixture | −0.001 to 0.000 | −0.0006 to +0.0002 | 0.96–0.98 | 0.21–0.41 | 0/5 |
+| good, chains | banana | ±0.000 | −0.0003 to +0.0003 | 0.98–0.99 | 0.11–0.52 | 0/5 |
+| good, chains | 6-d banana | ±0.000 | −0.0003 to +0.0001 | 0.90–0.97 | 0.28–0.46 | 0/5 |
+| good, chains | mixture | −0.001 to 0.000 | −0.0006 to +0.0003 | 0.96–0.98 | 0.21–0.41 | 0/5 |
+| good, small | banana | −0.001 to +0.001 | −0.0002 to +0.0005 | 0.81–0.98 | 0.13–0.79 | 0/5 |
+| good, small | 6-d banana | −0.002 to +0.005 | −0.0012 to +0.0013 | 0.06–0.55 | 0.46–0.58 | 0/5 |
+| good, small | mixture | −0.002 to +0.002 | −0.0010 to +0.0011 | 0.67–0.84 | 0.40–0.47 | 0/5 |
+| missing | banana | −0.202 to −0.174 | −0.0040 to +0.0030 | 0.007–0.35 | 0.84–1.02 | 5/5 |
+| missing | 6-d banana | −0.186 to −0.147 | −0.0066 to +0.0011 | 0.007–0.31 | 0.82–0.96 | 5/5 |
+| missing | mixture | −0.184 to −0.150 | −0.0054 to +0.0049 | 0.005–0.11 | 0.82–0.96 | 5/5 |
+| narrow | banana | −2.96 to +0.43 | −0.026 to +0.100 | < 0.0001 | 1.28–1.47 | 5/5 |
+| narrow | 6-d banana | −3.31 to +0.80 | −0.084 to +0.032 | < 0.0001 | 1.30–1.55 | 5/5 |
+| narrow | mixture | −0.146 to −0.015 | −0.0034 to +0.0023 | 0.001–0.004 | 0.72–0.85 | 5/5 |
+
+- **Good flows.** None of the 45 good flows was flagged. Their bridge
+  error bars held: rms error over error bar 0.9, largest 2.2.
+- **Missing flows.** These were caught by the gap between forward and
+  bridge (15 of 15) and by the scan (14 of 15). The forward estimate was
+  0.15-0.20 nats low, at efficiencies up to 0.35, where `flow_evidence`
+  alone would not have warned.
+- **Narrow flows.** These were caught by the efficiency in every case.
+- **The quoted value.** The bridge was within 0.10 nats of the truth in
+  all 30 broken cases, and the quoted error covered the truth in every
+  one.
+
+The 2-d banana is the one in `tests/test_evidence_check.py`. Two notes:
+
+- **The thresholds come from an outside study.** A planet+moon study
+  (16 cases with known ln Z, fitted to a real moon posterior) chose the
+  values above. This study kept them, except that it also flagged a
+  reverse k of 0.7 or more; here that flag fired only on good flows
+  (three of the small-sample mixture flows).
+- **The thresholds are not universal.** They were set on a few families
+  of targets.
+
+**What the check cannot see.** Posterior mass that neither the flow nor
+the draws reached. Only exploration from the prior addresses that, which
+is what training from the prior ({func}`anvil.flow.train`) and SMC are
+for. Bridge and reverse also rely on the draws, which is why unconverged
+chains are flagged.
 
 ### Laplace
 

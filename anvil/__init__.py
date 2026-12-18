@@ -10,8 +10,9 @@ from .diagnostics import (Diagnostics, WarmupReport, diagnose,
                           warmup_report, whitened_shape)
 from .emcee_api import EnsembleSampler, HMCSampler
 from . import evidence
-from .evidence import (EvidenceResult, SMCResult, TemperedLogDensity,
-                       bridge_evidence, flow_evidence, laplace_evidence, smc)
+from .evidence import (EvidenceCheck, EvidenceResult, SMCResult, TemperedLogDensity,
+                       bridge_evidence, check_flow_evidence, flow_evidence,
+                       laplace_evidence, smc)
 from . import flow
 from .engine import Results, ResumeState, SavedResults, load_results, load_state, run
 from . import metadata
@@ -26,7 +27,7 @@ from .precision import (Certificate, PrecisionPolicy, certify,
 from .transforms import (JointLogDensity, ParamSpec, Transform,
                          TransformedLogDensity, joint)
 
-__version__ = "0.15.0"
+__version__ = "0.16.0"
 
 __all__ = [
     "ChEESHMC",
@@ -49,6 +50,7 @@ __all__ = [
     "priors",
     "Certificate",
     "Diagnostics",
+    "EvidenceCheck",
     "PrecisionPolicy",
     "Results",
     "ResumeState",
@@ -60,6 +62,7 @@ __all__ = [
     "WarmupReport",
     "TransformedLogDensity",
     "bridge_evidence",
+    "check_flow_evidence",
     "diagnose",
     "diagnostics",
     "evidence",

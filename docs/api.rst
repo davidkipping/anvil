@@ -30,7 +30,8 @@ Evidence (optional)
 
 .. automodule:: anvil.evidence
    :members: smc, SMCResult, bridge_evidence, laplace_evidence,
-             flow_evidence, EvidenceResult, TemperedLogDensity
+             flow_evidence, check_flow_evidence, EvidenceResult,
+             EvidenceCheck, TemperedLogDensity
 
 Flow mode (optional)
 --------------------

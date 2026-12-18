@@ -342,7 +342,22 @@ Nothing in the estimate flags it: on a banana, a flow reused for a
 likelihood three times wider gave efficiency 0.04 (inside the range of
 good oblate flows) and ln Z 0.07-0.15 low, 1-7 standard errors. A
 Pareto-tail check on the weights (PSIS k) was tried and rejected: it read
-0.67-0.72 on a near-perfect flow and 0.57-0.65 on that biased one.
+0.67-0.72 on a near-perfect flow and 0.57-0.65 on that biased one. It is
+now reported (`details["pareto_k"]`) but not warned on.
+
+**Check it against the chains.** {func}`~anvil.check_flow_evidence` takes
+the flow and the chains of a run after training, adds a reverse estimate
+and a bridge between the flow and the chains, and compares each region's
+share of the evidence with its share of the chains. It flags a flow that
+misses mass even at a healthy efficiency, and recommends the bridge value
+with an honest error. {doc}`evidence` has the measurements.
+
+```python
+ev = anvil.flow_evidence(target, flow, keep_draws=True)
+res = anvil.run(anvil.EnsembleKernel(flow.wrap(target)), flow.wrap(target), flow.start(512))
+chk = anvil.check_flow_evidence(target, flow, res, forward=ev)
+print(chk)            # the value to quote, three estimates, and any flags
+```
 
 ## Hardware
 
